@@ -19,6 +19,7 @@ Lernplattform zur Prüfungsvorbereitung – als statische Seite ohne Build-Schri
 | `css/style.css` | Design, Fach-Farbthemen (`body[data-subject=…]`), Diagramm-Klassen (`.dg-*`) |
 | `js/content.js` | `subjects` (Level, Lernkarten, Prüfungsfragen) und `professions` (Berufe → Fächer) |
 | `js/extras.js` | Pro Level: Diagramm, Merkhilfen, Fachbegriffe, typische Fehler, Aufgaben, Zusatztest, Werkzeug; außerdem Operatoren und Videos |
+| `js/network-mock-exam.js` | Aufgaben und Musterlösungen der separat gespeicherten Online-Probeklausur Netzwerktechnik |
 | `js/diagrams.js` | SVG-Grafiken (`renderDiagram(id)`), u. a. Organkarten mit Nummern (`ORGAN_MAPS`, `-blank`-Varianten zum Beschriften) |
 | `js/app.js` | Router, Ansichten, Lernlogik, Werkzeuge (inkl. Sortierspiele `SORT_GAMES`) |
 | `js/cloud.js` | Optionale Google-Anmeldung und Firestore-Sync |

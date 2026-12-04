@@ -2,6 +2,7 @@ import { subjects as rawSubjects, professions } from "./content.js?v=5";
 import { levelExtras, studyTips, operators, videos } from "./extras.js?v=5";
 import { renderDiagram } from "./diagrams.js?v=5";
 import { initCloud, signIn, signOut, schedulePush } from "./cloud.js";
+import { networkMockExam } from "./network-mock-exam.js?v=1";
 
 /* ---------- Daten zusammenführen ---------- */
 const subjects = {};
@@ -443,11 +444,47 @@ function pomoTick() {
 let exam = null;
 let training = null;
 let cardSession = null;
+const NETWORK_MOCK_EXAM_STORAGE_KEY = "pruefungspilot-network-mock-exam-v1";
+const freshNetworkMockExamDraft = () => ({ started: false, submitted: false, answers: {}, selfChecks: {} });
+let networkMockExamDraft = freshNetworkMockExamDraft();
+let networkMockExamStorageError = "";
+let networkMockExamStorageWarningShown = false;
+try {
+  const saved = localStorage.getItem(NETWORK_MOCK_EXAM_STORAGE_KEY);
+  if (saved) {
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed.started !== "boolean" || typeof parsed.submitted !== "boolean"
+      || !parsed.answers || typeof parsed.answers !== "object" || Array.isArray(parsed.answers)
+      || !parsed.selfChecks || typeof parsed.selfChecks !== "object" || Array.isArray(parsed.selfChecks)) {
+      throw new Error("Gespeicherte Probeklausur hat ein unerwartetes Format.");
+    }
+    networkMockExamDraft = { ...freshNetworkMockExamDraft(), ...parsed };
+  }
+} catch (error) {
+  console.error("Die gespeicherte Probeklausur konnte nicht gelesen werden.", error);
+  networkMockExamStorageError = "Der gespeicherte Probeklausur-Entwurf konnte nicht gelesen werden.";
+}
+function saveNetworkMockExamDraft() {
+  try {
+    localStorage.setItem(NETWORK_MOCK_EXAM_STORAGE_KEY, JSON.stringify(networkMockExamDraft));
+    networkMockExamStorageError = "";
+  } catch (error) {
+    console.error("Die Probeklausur konnte nicht lokal gespeichert werden.", error);
+    networkMockExamStorageError = "Automatisches Speichern ist fehlgeschlagen. Lass diese Seite geöffnet und kopiere deine Antworten vorsichtshalber.";
+    if (!networkMockExamStorageWarningShown) {
+      toast(networkMockExamStorageError, "bad");
+      networkMockExamStorageWarningShown = true;
+    }
+  }
+}
+const networkMockExamTotalPoints = networkMockExam.tasks.reduce((sum, task) =>
+  sum + (task.rows?.length || 0) + (task.responses || []).reduce((n, response) => n + response.criteria.length, 0), 0);
 
 /* ---------- Ansichten ---------- */
 const routes = [
   [/^$/, viewHome],
   [/^fach\/(\w+)$/, viewSubject],
+  [/^fach\/(\w+)\/probeklausur$/, viewNetworkMockExam],
   [/^fach\/(\w+)\/level\/(\d+)(?:\/(\d))?$/, viewLevel],
   [/^fach\/(\w+)\/karten$/, (sid) => viewCards(sid)],
   [/^karten$/, () => viewCards(null)],
@@ -641,6 +678,7 @@ function viewSubject(sid) {
     ${ring(subjectProgress(sid), s.title)}
   </header>
   <div class="action-tiles">
+    ${sid === "network" ? `<a class="tile" href="#/fach/network/probeklausur"><span>✍️</span><b>Probeklausur schreiben</b><small>6 Aufgaben · 34 Punkte · Antworten lokal gespeichert</small></a>` : ""}
     <a class="tile" href="#/fach/${sid}/karten"><span>🗂️</span><b>Karteikarten</b><small>${dueCards(sid).length} fällig</small></a>
     <a class="tile" href="#/fach/${sid}/pruefung"><span>🎓</span><b>Prüfung simulieren</b><small>${st.examBest ? `Bestwert ${st.examBest} %` : allDone || state.settings.freeMode ? "bereit" : "empfohlen nach allen Leveln"}</small></a>
     <a class="tile" href="#/fach/${sid}/spickzettel"><span>📝</span><b>Spickzettel</b><small>zum Ausdrucken</small></a>
@@ -788,6 +826,71 @@ function viewCards(sid) {
 }
 
 /* --- Prüfung --- */
+function networkMockExamScore() {
+  let automatic = 0;
+  let selfAssessed = 0;
+  for (const task of networkMockExam.tasks) {
+    for (const row of task.rows || []) {
+      if (answerMatches(networkMockExamDraft.answers[row.id], row.accepted)) automatic++;
+    }
+    for (const response of task.responses || []) {
+      selfAssessed += response.criteria.reduce((sum, _, i) =>
+        sum + (networkMockExamDraft.selfChecks[`${response.id}-${i}`] ? 1 : 0), 0);
+    }
+  }
+  return { automatic, selfAssessed, score: automatic + selfAssessed };
+}
+function renderNetworkMockExamTask(task) {
+  const rows = task.rows?.length ? `<table class="mock-exam-table"><tbody>
+    ${task.rows.map((row) => {
+      const correct = answerMatches(networkMockExamDraft.answers[row.id], row.accepted);
+      return `<tr><th scope="row">${esc(row.label)}</th><td><input class="input" type="text" name="${esc(row.id)}" data-mock-answer="${esc(row.id)}" value="${esc(networkMockExamDraft.answers[row.id] || "")}" autocomplete="off" aria-label="${esc(row.label)}"${networkMockExamDraft.submitted ? " disabled" : ""}>
+        ${networkMockExamDraft.submitted ? `<p class="mock-exam-feedback ${correct ? "correct" : "incorrect"}">${correct ? "Richtig" : `Musterlösung: ${esc(row.expected)}`}</p>` : ""}</td></tr>`;
+    }).join("")}</tbody>
+  </table>` : "";
+  const responses = (task.responses || []).map((response) => `<div class="mock-exam-response">
+    <label for="${esc(response.id)}"><b>${esc(response.label)}</b></label>
+    <textarea id="${esc(response.id)}" class="input" rows="5" data-mock-answer="${esc(response.id)}" placeholder="${esc(response.placeholder)}"${networkMockExamDraft.submitted ? " disabled" : ""}>${esc(networkMockExamDraft.answers[response.id] || "")}</textarea>
+    ${networkMockExamDraft.submitted ? `<div class="mock-exam-model"><b>Musterlösung</b><p>${esc(response.modelAnswer)}</p><fieldset><legend>Selbstcheck – je erfülltes Kriterium 1 Punkt</legend>
+      ${response.criteria.map((criterion, i) => {
+        const key = `${response.id}-${i}`;
+        return `<label class="check"><input type="checkbox" data-mock-check="${esc(key)}"${networkMockExamDraft.selfChecks[key] ? " checked" : ""}> ${esc(criterion)}</label>`;
+      }).join("")}
+    </fieldset></div>` : ""}
+  </div>`).join("");
+  return `<section class="card mock-exam-task" aria-labelledby="${esc(task.id)}-title">
+    <div class="section-head"><h2 id="${esc(task.id)}-title">${esc(task.title)}</h2><span class="mock-exam-points">${task.points} Punkte</span></div>
+    <p>${esc(task.instruction)}</p>${rows}${responses}
+  </section>`;
+}
+function viewNetworkMockExam(sid) {
+  if (sid !== "network") return `<section class="card empty"><h1>Seite nicht gefunden</h1><p><a class="btn primary" href="#/">Zur Übersicht</a></p></section>`;
+  const head = `<nav class="crumbs"><a href="#/">Übersicht</a> / <a href="#/fach/network">${esc(subjects.network.shortTitle)}</a> / <span>Probeklausur</span></nav>`;
+  if (!networkMockExamDraft.started) {
+    return `${head}<header class="page-head slim theme-network"><div><p class="eyebrow">Online schreiben</p><h1>${esc(networkMockExam.title)}</h1><p class="lead">Sechs ausführliche Aufgaben zu Ethernet, ARP, IPv4, CSMA/CD und CSMA/CA sowie TCP und UDP. Ergänze Tabellen und begründe deine Antworten.</p></div></header>
+      <section class="card mock-exam-intro"><h2>So läuft die Übung</h2><ul class="checklist plain">
+        <li>28 automatisch ausgewertete Tabellenfelder und 2 schriftliche Begründungen.</li>
+        <li>34 Punkte insgesamt; die Freitextantworten bewertest du transparent anhand einer Checkliste selbst.</li>
+        <li>Ohne Zeitlimit. Antworten werden automatisch in diesem Browser gespeichert.</li>
+        <li>Die Probeklausur ist eine Übung, keine offizielle Prüfung. Antworten werden weder übertragen noch mit einem Konto synchronisiert.</li>
+      </ul>${networkMockExamStorageError ? `<p class="result-banner fail" role="alert">${esc(networkMockExamStorageError)}</p>` : ""}
+      <button class="btn primary big" data-action="network-mock-start">Klausur beginnen</button></section>`;
+  }
+  const result = networkMockExamScore();
+  return `${head}<header class="page-head slim theme-network"><div><p class="eyebrow">${networkMockExamDraft.submitted ? "Auswertung" : "Dein Entwurf"}</p><h1>${esc(networkMockExam.title)}</h1><p class="muted">${networkMockExamDraft.submitted ? "Tabellenfelder automatisch bewertet; Freitext anhand deiner Selbstchecks." : "Bearbeite die Aufgaben in deinem Tempo. Dein Stand wird automatisch lokal gespeichert."}</p></div></header>
+    ${networkMockExamStorageError ? `<p class="result-banner fail" role="alert">${esc(networkMockExamStorageError)}</p>` : ""}
+    ${networkMockExamDraft.submitted ? `<section class="card result-card">
+      <p class="eyebrow">Übungsergebnis</p><div class="big-score" data-mock-score>${result.score}<small> / ${networkMockExamTotalPoints}</small></div>
+      <p><b>${result.automatic}/${networkMockExam.tasks.reduce((n, task) => n + (task.rows?.length || 0), 0)}</b> Tabellenfelder automatisch richtig · <b data-mock-self-score>${result.selfAssessed}/6</b> Freitextpunkte selbst eingeschätzt.</p>
+      <p class="muted small">Die Freitext-Punkte sind deine eigene Einschätzung, keine automatische Sprachbewertung. Das Ergebnis ist kein offizieller Notenschlüssel.</p>
+      <button class="btn" data-action="network-mock-reset">Neue Runde beginnen</button>
+    </section>` : ""}
+    <form class="mock-exam-form" data-form="network-mock-exam" data-submitted="${networkMockExamDraft.submitted}">
+      ${networkMockExam.tasks.map(renderNetworkMockExamTask).join("")}
+      ${!networkMockExamDraft.submitted ? `<div class="btn-row"><button class="btn primary" type="submit">Klausur abgeben und auswerten</button></div>` : ""}
+    </form>`;
+}
+
 function viewExam(sid) {
   const s = subjects[sid];
   const st = sub(sid);
@@ -1026,6 +1129,20 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.action;
   if (a === "menu") { document.body.classList.toggle("nav-open"); return; }
+  if (a === "network-mock-start") {
+    networkMockExamDraft = { ...freshNetworkMockExamDraft(), started: true };
+    saveNetworkMockExamDraft();
+    render();
+    return;
+  }
+  if (a === "network-mock-reset") {
+    if (confirm("Diese Probeklausur wirklich zurücksetzen und eine neue Runde beginnen?")) {
+      networkMockExamDraft = freshNetworkMockExamDraft();
+      saveNetworkMockExamDraft();
+      render();
+    }
+    return;
+  }
   if (a === "login") { signIn(); return; }
   if (a === "logout") { signOut().then(() => toast("Abgemeldet – dein Lernstand bleibt auf diesem Gerät.")); return; }
   if (a === "theme") {
@@ -1130,6 +1247,17 @@ document.addEventListener("submit", (e) => {
   const kind = form.dataset.form;
   if (!kind) return;
   e.preventDefault();
+  if (kind === "network-mock-exam") {
+    if (networkMockExamDraft.submitted) return;
+    const unanswered = networkMockExam.tasks.reduce((sum, task) =>
+      sum + (task.rows || []).filter((row) => !String(networkMockExamDraft.answers[row.id] || "").trim()).length
+      + (task.responses || []).filter((response) => !String(networkMockExamDraft.answers[response.id] || "").trim()).length, 0);
+    if (unanswered && !confirm(`${unanswered} Antwortfeld(er) sind noch leer. Trotzdem abgeben?`)) return;
+    networkMockExamDraft.submitted = true;
+    saveNetworkMockExamDraft();
+    render();
+    return;
+  }
   if (kind === "practice") {
     const l = subjects[form.dataset.sid].levels[form.dataset.level];
     const q = l.practice;
@@ -1217,6 +1345,10 @@ document.addEventListener("submit", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target.matches("[data-mock-answer]") && !networkMockExamDraft.submitted) {
+    networkMockExamDraft.answers[e.target.dataset.mockAnswer] = e.target.value;
+    saveNetworkMockExamDraft();
+  }
   const tool = e.target.closest("[data-tool]");
   if (tool && !SORT_GAMES[tool.dataset.tool]) updateTool(tool);
   if (e.target.matches("[data-filter]")) {
@@ -1226,6 +1358,15 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   const t = e.target;
+  if (t.matches("[data-mock-check]") && networkMockExamDraft.submitted) {
+    networkMockExamDraft.selfChecks[t.dataset.mockCheck] = t.checked;
+    saveNetworkMockExamDraft();
+    const result = networkMockExamScore();
+    const scoreEl = $("[data-mock-score]");
+    if (scoreEl) scoreEl.innerHTML = `${result.score}<small> / ${networkMockExamTotalPoints}</small>`;
+    const selfScoreEl = $("[data-mock-self-score]");
+    if (selfScoreEl) selfScoreEl.textContent = `${result.selfAssessed}/6`;
+  }
   if (t.matches("[data-exam-date]")) { state.settings.examDates[t.dataset.examDate] = t.value; save(); render(); }
   if (t.matches("[data-setting=freeMode]")) { state.settings.freeMode = t.checked; save(); toast(t.checked ? "Freier Modus aktiv – alle Level sind offen." : "Freier Modus aus."); updateChrome(); }
   if (t.matches("[data-setting=theme]")) { state.settings.theme = t.value; applyTheme(); save(); }

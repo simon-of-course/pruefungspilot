@@ -429,3 +429,30 @@ fieldset.plain legend { font-weight: 700; margin-bottom: 6px; }
 .account-user img, .account-user > span:first-child { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--line); }
 .account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: .9rem; }
 .account-name small { display: block; font-weight: 400; opacity: .7; font-size: .75rem; }
+
+/* Online-Probeklausur */
+.mock-exam-intro .checklist { margin-bottom: 20px; }
+.mock-exam-form { display: grid; gap: 16px; }
+.mock-exam-task h2 { margin: 0; font-size: clamp(1.05rem, 2vw, 1.3rem); }
+.mock-exam-points { flex: none; padding: 3px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: .85rem; font-weight: 700; }
+.mock-exam-table { width: 100%; border-collapse: collapse; }
+.mock-exam-table tr + tr { border-top: 1px solid var(--line); }
+.mock-exam-table th, .mock-exam-table td { padding: 12px 10px; text-align: left; vertical-align: top; }
+.mock-exam-table th { width: 48%; font-weight: 600; }
+.mock-exam-table td { width: 52%; }
+.mock-exam-table .input { min-width: 0; }
+.mock-exam-feedback { margin: 6px 0 0; font-size: .85rem; font-weight: 600; }
+.mock-exam-feedback.correct { color: var(--ok); }
+.mock-exam-feedback.incorrect { color: var(--bad); }
+.mock-exam-response { display: grid; gap: 10px; margin-top: 14px; }
+.mock-exam-model { padding: 14px; border-radius: 12px; background: var(--accent-soft); }
+.mock-exam-model p { margin: 6px 0 12px; }
+.mock-exam-model fieldset { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.mock-exam-model legend { padding: 0 5px; font-weight: 700; }
+.mock-exam-form [disabled] { opacity: .8; }
+@media (max-width: 600px) {
+  .mock-exam-table, .mock-exam-table tbody, .mock-exam-table tr, .mock-exam-table th, .mock-exam-table td { display: block; width: 100%; }
+  .mock-exam-table tr { padding: 10px 0; }
+  .mock-exam-table tr + tr { border-top: 1px solid var(--line); }
+  .mock-exam-table th, .mock-exam-table td { padding: 4px 0; }
+}
